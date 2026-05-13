@@ -6,6 +6,8 @@ A small **library management** demo: browse, filter, paginate, and edit **books*
 
 **Laboratory theme:** MongoDB, Netlify Functions, and Express wiring static UI to a serverless backend.
 
+**Live site:** [https://kvpmx-library.netlify.app/](https://kvpmx-library.netlify.app/)
+
 ---
 
 ## What it does
@@ -98,7 +100,9 @@ Error responses use JSON with `error.code` / `error.message` where applicable.
 
 ## Deploy on Netlify
 
-Point the site at this repo (or upload the folder). Configure the same **`MONGO_URI`** and **`DB_NAME`** in the Netlify project **Environment variables**. Build settings match `netlify.toml` (`publish = "public"`, `functions = "functions"`).
+This project is deployed at **[https://kvpmx-library.netlify.app/](https://kvpmx-library.netlify.app/)**.
+
+To deploy your own copy: point the site at this repo (or upload the folder). Configure the same **`MONGO_URI`** and **`DB_NAME`** in the Netlify project **Environment variables**. Build settings match `netlify.toml` (`publish = "public"`, `functions = "functions"`).
 
 ---
 
