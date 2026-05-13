@@ -1,7 +1,9 @@
 import express from "express";
 import cors from "cors";
 import { ensureBooksIndexes } from "./db.mjs";
+import { ensureUsersIndexesOnce } from "./users.mjs";
 import { sendError, mapServiceError } from "./http.mjs";
+import { bearerFromAuthHeader, verifyToken } from "./jwtTokens.mjs";
 import { listAuthors, createAuthor } from "./authors.mjs";
 import {
   listBooks,
@@ -16,6 +18,7 @@ let indexesReady = false;
 async function ensureIndexesOnce() {
   if (indexesReady) return;
   await ensureBooksIndexes();
+  await ensureUsersIndexesOnce();
   indexesReady = true;
 }
 
@@ -41,6 +44,25 @@ const asyncHandler = (fn) => (req, res, next) => {
   Promise.resolve(fn(req, res, next)).catch(next);
 };
 
+function requireJwt(req, res, next) {
+  const token = bearerFromAuthHeader(req.headers.authorization);
+  if (!token) {
+    return sendError(
+      res,
+      401,
+      "UNAUTHORIZED",
+      "Unauthorized: No token provided",
+    );
+  }
+  try {
+    const payload = verifyToken(token);
+    req.user = typeof payload === "object" && payload !== null ? payload : {};
+    next();
+  } catch {
+    return sendError(res, 403, "FORBIDDEN", "Forbidden: Invalid token");
+  }
+}
+
 export function createApp() {
   const app = express();
 
@@ -48,7 +70,7 @@ export function createApp() {
     cors({
       origin: "*",
       methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-      allowedHeaders: ["Content-Type"],
+      allowedHeaders: ["Content-Type", "Authorization"],
     }),
   );
   app.use(express.json({ limit: "1mb" }));
@@ -73,7 +95,7 @@ export function createApp() {
     }),
   );
 
-  app.get("/", (req, res) => {
+  app.get("/", requireJwt, (req, res) => {
     res.json({
       name: "library-api",
       endpoints: ["/authors", "/books"],
@@ -82,6 +104,7 @@ export function createApp() {
 
   app.get(
     "/authors",
+    requireJwt,
     asyncHandler(async (req, res) => {
       const skip = req.query.skip != null ? parseInt(req.query.skip, 10) : 0;
       const take = req.query.take != null ? parseInt(req.query.take, 10) : 100;
@@ -98,6 +121,7 @@ export function createApp() {
 
   app.post(
     "/authors",
+    requireJwt,
     asyncHandler(async (req, res) => {
       if (req.body == null || typeof req.body !== "object") {
         return sendError(res, 400, "INVALID_JSON", "Request body must be JSON");
@@ -115,6 +139,7 @@ export function createApp() {
 
     r.get(
       "/",
+      requireJwt,
       asyncHandler(async (req, res) => {
         const { items, total, skip, limit } = await listBooks(req.query);
         res.json({
@@ -129,6 +154,7 @@ export function createApp() {
 
     r.post(
       "/",
+      requireJwt,
       asyncHandler(async (req, res) => {
         if (req.body == null || typeof req.body !== "object") {
           return sendError(
@@ -149,6 +175,7 @@ export function createApp() {
 
     r.get(
       "/:id",
+      requireJwt,
       asyncHandler(async (req, res) => {
         const book = await getBookById(req.params.id);
         if (!book) {
@@ -160,6 +187,7 @@ export function createApp() {
 
     r.put(
       "/:id",
+      requireJwt,
       asyncHandler(async (req, res) => {
         if (req.body == null || typeof req.body !== "object") {
           return sendError(
@@ -183,6 +211,7 @@ export function createApp() {
 
     r.delete(
       "/:id",
+      requireJwt,
       asyncHandler(async (req, res) => {
         const result = await deleteBook(req.params.id);
         if (result.notFound) {

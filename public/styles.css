@@ -1,9 +1,47 @@
 /* Light tweaks on top of Bootstrap */
 
+:root {
+  --bs-primary: #16a34a;
+  --bs-primary-rgb: 22, 163, 74;
+  --bs-link-color: #16a34a;
+  --bs-link-hover-color: #15803d;
+  --bs-focus-ring-color: rgba(22, 163, 74, 0.25);
+}
+
+.btn-primary {
+  --bs-btn-bg: #16a34a;
+  --bs-btn-border-color: #16a34a;
+  --bs-btn-hover-bg: #15803d;
+  --bs-btn-hover-border-color: #166534;
+  --bs-btn-focus-shadow-rgb: 22, 163, 74;
+  --bs-btn-active-bg: #14532d;
+  --bs-btn-active-border-color: #134e2a;
+  --bs-btn-disabled-bg: #16a34a;
+  --bs-btn-disabled-border-color: #16a34a;
+}
+
+.btn-outline-primary {
+  --bs-btn-color: #16a34a;
+  --bs-btn-border-color: #16a34a;
+  --bs-btn-hover-bg: #16a34a;
+  --bs-btn-hover-border-color: #16a34a;
+  --bs-btn-focus-shadow-rgb: 22, 163, 74;
+  --bs-btn-active-bg: #16a34a;
+  --bs-btn-active-border-color: #16a34a;
+  --bs-btn-disabled-color: #16a34a;
+  --bs-btn-disabled-border-color: #16a34a;
+}
+
+.form-control:focus,
+.form-select:focus {
+  border-color: #4ade80;
+  box-shadow: 0 0 0 0.25rem rgba(22, 163, 74, 0.25);
+}
 body {
   min-height: 100vh;
   display: flex;
   flex-direction: column;
+  background-color: #f3f8f5;
 }
 
 main.container {

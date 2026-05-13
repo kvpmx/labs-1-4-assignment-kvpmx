@@ -2,7 +2,7 @@ export function corsHeaders() {
   return {
     "Access-Control-Allow-Origin": "*",
     "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization",
   };
 }
 
@@ -22,6 +22,29 @@ export function errorResponse(statusCode, code, message, details) {
   const err = { code, message };
   if (details !== undefined) err.details = details;
   return jsonResponse(statusCode, { error: err });
+}
+
+/** Netlify-style handler helpers (standalone functions). */
+export function lambdaCorsPreflightResponse() {
+  return {
+    statusCode: 200,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      ...corsHeaders(),
+    },
+    body: "",
+  };
+}
+
+export function lambdaJsonResponse(statusCode, bodyObj) {
+  return {
+    statusCode,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      ...corsHeaders(),
+    },
+    body: JSON.stringify(bodyObj),
+  };
 }
 
 /** Express helpers */

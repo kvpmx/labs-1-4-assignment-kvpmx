@@ -1,4 +1,5 @@
 const API = "/api";
+const TOKEN_KEY = "library_jwt";
 
 let lastList = {
   items: [],
@@ -9,6 +10,7 @@ let lastList = {
 
 let editModal = null;
 let deleteModal = null;
+let authModal = null;
 
 let pendingDeleteId = null;
 
@@ -71,6 +73,112 @@ function debounce(fn, ms) {
   };
 }
 
+function getStoredToken() {
+  try {
+    return sessionStorage.getItem(TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function setStoredToken(token) {
+  try {
+    if (token) sessionStorage.setItem(TOKEN_KEY, token);
+    else sessionStorage.removeItem(TOKEN_KEY);
+  } catch {
+    //
+  }
+  updateAuthUi();
+}
+
+/** JWT payload decoded for navbar display only; server verifies tokens. */
+function decodeJwtPayload(token) {
+  if (!token || typeof token !== "string") return null;
+  try {
+    const part = token.split(".")[1];
+    if (!part) return null;
+    const base64 = part.replace(/-/g, "+").replace(/_/g, "/");
+    const padded = base64 + "===".slice((base64.length + 3) % 4);
+    return JSON.parse(atob(padded));
+  } catch {
+    return null;
+  }
+}
+
+function updateAuthUi() {
+  const token = getStoredToken();
+  const label = $("#auth-label");
+  const btnLogout = $("#btn-logout");
+  const btnLogin = $("#btn-open-login");
+  const btnReg = $("#btn-open-register");
+  const payload = token ? decodeJwtPayload(token) : null;
+  const username =
+    payload && typeof payload.username === "string" ? payload.username : null;
+
+  if (username && isAuthenticated()) {
+    label?.classList.remove("d-none");
+    if (label) label.textContent = `Signed in · ${username}`;
+    btnLogout?.classList.remove("d-none");
+    btnLogin?.classList.add("d-none");
+    btnReg?.classList.add("d-none");
+  } else {
+    label?.classList.add("d-none");
+    btnLogout?.classList.add("d-none");
+    btnLogin?.classList.remove("d-none");
+    btnReg?.classList.remove("d-none");
+  }
+  refreshLibraryAccess();
+}
+
+function isAuthenticated() {
+  const token = getStoredToken();
+  if (!token || String(token).trim() === "") return false;
+  const payload = decodeJwtPayload(token);
+  if (!payload || typeof payload.username !== "string") return false;
+  if (typeof payload.exp === "number") {
+    if (payload.exp * 1000 < Date.now()) {
+      try {
+        sessionStorage.removeItem(TOKEN_KEY);
+      } catch {
+        //
+      }
+      return false;
+    }
+  }
+  return true;
+}
+
+function refreshLibraryAccess() {
+  const gate = document.getElementById("library-gate");
+  const app = document.getElementById("library-app");
+  const auth = isAuthenticated();
+  if (gate) gate.classList.toggle("d-none", auth);
+  if (app) app.classList.toggle("d-none", !auth);
+}
+
+function resetAuthorSelects() {
+  const base = '<option value="">Choose author…</option>';
+  const sel = $("#select-author");
+  const editSel = $("#edit-authorId");
+  if (sel) sel.innerHTML = base;
+  if (editSel) editSel.innerHTML = base;
+}
+
+function openAuthModal(tab) {
+  const B = getBootstrap();
+  const el = document.getElementById("authModal");
+  if (!B || !el) return;
+  authModal = B.Modal.getOrCreateInstance(el);
+  authModal.show();
+  const loginTab = document.getElementById("auth-tab-login");
+  const regTab = document.getElementById("auth-tab-register");
+  if (tab === "register" && regTab) {
+    B.Tab.getOrCreateInstance(regTab).show();
+  } else if (loginTab) {
+    B.Tab.getOrCreateInstance(loginTab).show();
+  }
+}
+
 function buildBooksQuery() {
   const q = $("#filter-q")?.value?.trim() || "";
   const genre = $("#filter-genre")?.value?.trim() || "";
@@ -96,6 +204,10 @@ async function fetchJson(url, options = {}) {
   if (options.body != null && headers["Content-Type"] == null) {
     headers["Content-Type"] = "application/json";
   }
+  const token = getStoredToken();
+  if (token != null && token !== "" && headers.Authorization == null) {
+    headers.Authorization = `Bearer ${token}`;
+  }
   const response = await fetch(url, { ...options, headers });
   const text = await response.text();
   let data = null;
@@ -107,8 +219,21 @@ async function fetchJson(url, options = {}) {
     }
   }
   if (!response.ok) {
+    const u = String(url);
+    if (
+      token &&
+      (response.status === 401 || response.status === 403) &&
+      !u.includes("/login") &&
+      !u.includes("/register")
+    ) {
+      setStoredToken(null);
+    }
     const msg =
-      data?.error?.message || data?.error?.code || `HTTP ${response.status}`;
+      data?.error?.message ||
+      data?.error?.code ||
+      (typeof data?.error === "string" ? data.error : null) ||
+      (typeof data?.raw === "string" ? data.raw : null) ||
+      `HTTP ${response.status}`;
     const err = new Error(msg);
     err.status = response.status;
     err.body = data;
@@ -193,6 +318,14 @@ function escapeAttr(s) {
 }
 
 async function loadBooks() {
+  if (!isAuthenticated()) {
+    const tbody = $("#catalog-body");
+    if (tbody) {
+      tbody.innerHTML = `<tr><td colspan="7" class="text-secondary text-center py-4">Sign in to load books.</td></tr>`;
+    }
+    setCatalogLoading(false);
+    return;
+  }
   const { params } = buildBooksQuery();
   const url = `${API}/books?${params.toString()}`;
   setCatalogLoading(true);
@@ -212,6 +345,10 @@ async function loadBooks() {
 }
 
 async function loadAuthorsIntoSelects() {
+  if (!isAuthenticated()) {
+    resetAuthorSelects();
+    return;
+  }
   const url = `${API}/authors?take=200&sortOrder=asc`;
   const json = await fetchJson(url);
   const items = json.items || [];
@@ -226,6 +363,18 @@ async function loadAuthorsIntoSelects() {
   const base = '<option value="">Choose author…</option>';
   if (sel) sel.innerHTML = base + opts;
   if (editSel) editSel.innerHTML = base + opts;
+}
+
+async function loadCatalogData() {
+  try {
+    await loadAuthorsIntoSelects();
+  } catch (e) {
+    console.error(e.message);
+    showToast(`Authors: ${e.message}`, true);
+  }
+  const page = $("#filter-page");
+  if (page) page.value = "1";
+  await loadBooks();
 }
 
 function openEditModal(book) {
@@ -453,14 +602,108 @@ $("#deleteModalConfirm")?.addEventListener("click", async () => {
   }
 });
 
+$("#btn-open-login")?.addEventListener("click", () => openAuthModal("login"));
+$("#btn-open-register")?.addEventListener("click", () =>
+  openAuthModal("register"),
+);
+$("#gate-btn-login")?.addEventListener("click", () => openAuthModal("login"));
+$("#gate-btn-register")?.addEventListener("click", () =>
+  openAuthModal("register"),
+);
+$("#btn-logout")?.addEventListener("click", () => {
+  setStoredToken(null);
+  resetAuthorSelects();
+  const tbody = $("#catalog-body");
+  if (tbody) {
+    tbody.innerHTML = `<tr><td colspan="7" class="text-secondary text-center py-4">Sign in to load books.</td></tr>`;
+  }
+  showToast("Signed out.");
+});
+
+$("#form-login")?.addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const form = ev.target;
+  if (!form.checkValidity()) {
+    form.classList.add("was-validated");
+    return;
+  }
+  const fd = new FormData(form);
+  const body = {
+    username: String(fd.get("username") || "").trim(),
+    password: String(fd.get("password") || ""),
+  };
+  const btn = $("#btn-login-submit");
+  setButtonLoading(btn, true);
+  try {
+    const data = await fetchJson(`${API}/login`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+    if (data?.token) {
+      setStoredToken(data.token);
+      form.reset();
+      form.classList.remove("was-validated");
+      authModal?.hide();
+      showToast("Signed in.");
+      await loadCatalogData();
+    }
+  } catch (e) {
+    showToast(e.message, true);
+  } finally {
+    setButtonLoading(btn, false, "Sign in");
+  }
+});
+
+$("#form-register")?.addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const form = ev.target;
+  if (!form.checkValidity()) {
+    form.classList.add("was-validated");
+    return;
+  }
+  const fd = new FormData(form);
+  const body = {
+    username: String(fd.get("username") || "").trim(),
+    password: String(fd.get("password") || ""),
+  };
+  const btn = $("#btn-register-submit");
+  setButtonLoading(btn, true);
+  try {
+    const data = await fetchJson(`${API}/register`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+    if (data?.token) {
+      setStoredToken(data.token);
+      form.reset();
+      form.classList.remove("was-validated");
+      authModal?.hide();
+      showToast("Account created. You are signed in.");
+      await loadCatalogData();
+    }
+  } catch (e) {
+    showToast(e.message, true);
+  } finally {
+    setButtonLoading(btn, false, "Create account");
+  }
+});
+
 async function init() {
   const B = getBootstrap();
   const editEl = document.getElementById("editModal");
   const delEl = document.getElementById("deleteModal");
+  const authEl = document.getElementById("authModal");
   if (B && editEl) editModal = new B.Modal(editEl);
   if (B && delEl) deleteModal = new B.Modal(delEl);
+  if (B && authEl) authModal = B.Modal.getOrCreateInstance(authEl);
+
+  updateAuthUi();
 
   wireFilters();
+
+  if (!isAuthenticated()) {
+    return;
+  }
 
   try {
     await loadAuthorsIntoSelects();

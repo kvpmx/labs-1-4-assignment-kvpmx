@@ -12,18 +12,74 @@
     />
     <link rel="stylesheet" href="/styles.css" />
   </head>
-  <body class="bg-body-tertiary">
+  <body>
     <nav class="navbar navbar-expand-lg navbar-dark bg-primary shadow-sm">
-      <div class="container">
-        <a class="navbar-brand fw-semibold" href="#">Library</a>
-        <span class="navbar-text text-white-50 small d-none d-md-inline">
+      <div class="container d-flex flex-wrap align-items-center gap-2">
+        <a class="navbar-brand fw-semibold mb-0" href="#">Library</a>
+        <span
+          class="navbar-text text-white-50 small d-none d-md-inline me-md-auto"
+        >
           Manage authors &amp; books · API
           <code class="text-white-50">/api</code>
         </span>
+        <div class="d-flex align-items-center flex-wrap gap-2 ms-md-auto">
+          <span
+            id="auth-label"
+            class="text-white-50 small d-none"
+            aria-live="polite"
+          ></span>
+          <button
+            type="button"
+            class="btn btn-sm btn-outline-light d-none"
+            id="btn-logout"
+          >
+            Log out
+          </button>
+          <button type="button" class="btn btn-sm btn-light" id="btn-open-login">
+            Log in
+          </button>
+          <button
+            type="button"
+            class="btn btn-sm btn-outline-light"
+            id="btn-open-register"
+          >
+            Register
+          </button>
+        </div>
       </div>
     </nav>
 
     <main class="container py-4 pb-5">
+      <div
+        id="library-gate"
+        class="card shadow-sm mb-4"
+        role="region"
+        aria-labelledby="library-gate-heading"
+      >
+        <div class="card-body text-center py-5 px-3">
+          <h1 class="h4 mb-2" id="library-gate-heading">
+            Sign in to use the library
+          </h1>
+          <p class="text-secondary mb-4 mb-md-5">
+            Browse authors and books, add and edit entries after you log in or
+            register.
+          </p>
+          <div class="d-flex flex-wrap justify-content-center gap-2">
+            <button type="button" class="btn btn-primary" id="gate-btn-login">
+              Log in
+            </button>
+            <button
+              type="button"
+              class="btn btn-outline-primary"
+              id="gate-btn-register"
+            >
+              Register
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div id="library-app" class="d-none">
       <div class="row g-4 mb-2">
         <div class="col-12">
           <h1 class="h3 mb-1">Your catalog</h1>
@@ -308,6 +364,7 @@
           </div>
         </div>
       </div>
+      </div>
     </main>
 
     <footer class="border-top py-3 mt-auto bg-white">
@@ -315,6 +372,146 @@
         Laboratory 1 — MongoDB · Netlify Functions · Express
       </div>
     </footer>
+
+    <!-- Auth modal -->
+    <div
+      class="modal fade"
+      id="authModal"
+      tabindex="-1"
+      aria-labelledby="authModalLabel"
+      aria-hidden="true"
+    >
+      <div class="modal-dialog">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h2 class="modal-title h5" id="authModalLabel">Account</h2>
+            <button
+              type="button"
+              class="btn-close"
+              data-bs-dismiss="modal"
+              aria-label="Close"
+            ></button>
+          </div>
+          <div class="modal-body pt-3">
+            <ul class="nav nav-tabs mb-3" role="tablist">
+              <li class="nav-item" role="presentation">
+                <button
+                  class="nav-link active"
+                  id="auth-tab-login"
+                  data-bs-toggle="tab"
+                  data-bs-target="#auth-pane-login"
+                  type="button"
+                  role="tab"
+                  aria-controls="auth-pane-login"
+                  aria-selected="true"
+                >
+                  Log in
+                </button>
+              </li>
+              <li class="nav-item" role="presentation">
+                <button
+                  class="nav-link"
+                  id="auth-tab-register"
+                  data-bs-toggle="tab"
+                  data-bs-target="#auth-pane-register"
+                  type="button"
+                  role="tab"
+                  aria-controls="auth-pane-register"
+                  aria-selected="false"
+                >
+                  Register
+                </button>
+              </li>
+            </ul>
+            <div class="tab-content">
+              <div
+                class="tab-pane fade show active"
+                id="auth-pane-login"
+                role="tabpanel"
+                aria-labelledby="auth-tab-login"
+                tabindex="0"
+              >
+                <form id="form-login" class="needs-validation" novalidate>
+                  <div class="mb-3">
+                    <label class="form-label" for="login-username">Username</label>
+                    <input
+                      class="form-control"
+                      id="login-username"
+                      name="username"
+                      autocomplete="username"
+                      required
+                    />
+                    <div class="invalid-feedback">Required.</div>
+                  </div>
+                  <div class="mb-3">
+                    <label class="form-label" for="login-password">Password</label>
+                    <input
+                      class="form-control"
+                      id="login-password"
+                      name="password"
+                      type="password"
+                      autocomplete="current-password"
+                      required
+                    />
+                    <div class="invalid-feedback">Required.</div>
+                  </div>
+                  <button type="submit" class="btn btn-primary" id="btn-login-submit">
+                    Sign in
+                  </button>
+                </form>
+              </div>
+              <div
+                class="tab-pane fade"
+                id="auth-pane-register"
+                role="tabpanel"
+                aria-labelledby="auth-tab-register"
+                tabindex="0"
+              >
+                <form id="form-register" class="needs-validation" novalidate>
+                  <div class="mb-3">
+                    <label class="form-label" for="register-username"
+                      >Username</label
+                    >
+                    <input
+                      class="form-control"
+                      id="register-username"
+                      name="username"
+                      autocomplete="username"
+                      required
+                    />
+                    <div class="invalid-feedback">Required.</div>
+                  </div>
+                  <div class="mb-3">
+                    <label class="form-label" for="register-password"
+                      >Password</label
+                    >
+                    <input
+                      class="form-control"
+                      id="register-password"
+                      name="password"
+                      type="password"
+                      autocomplete="new-password"
+                      minlength="6"
+                      required
+                    />
+                    <div class="invalid-feedback">
+                      At least 6 characters (server rule).
+                    </div>
+                  </div>
+                  <button
+                    type="submit"
+                    class="btn btn-primary"
+                    id="btn-register-submit"
+                  >
+                    Create account
+                  </button>
+                </form>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
 
     <!-- Edit modal -->
     <div
