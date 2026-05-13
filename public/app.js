@@ -1,4 +1,122 @@
-const API = "/api";
+const GRAPHQL = "/graphql";
+
+const Q_BOOKS_LIST = `
+  query BooksList(
+    $q: String
+    $genre: String
+    $sort: String
+    $order: String
+    $page: Int
+    $limit: Int
+  ) {
+    books(q: $q, genre: $genre, sort: $sort, order: $order, page: $page, limit: $limit) {
+      items {
+        _id
+        title
+        isbn
+        year
+        authorId
+        genre
+        copies
+        author {
+          _id
+          name
+        }
+      }
+      total
+      skip
+      limit
+    }
+  }
+`;
+
+const Q_AUTHORS = `
+  query AuthorsForSelect {
+    authors(skip: 0, take: 200, sortOrder: "asc", sortField: "name") {
+      _id
+      name
+    }
+  }
+`;
+
+const Q_BOOK = `
+  query GetBook($id: ID!) {
+    book(id: $id) {
+      _id
+      title
+      isbn
+      year
+      authorId
+      genre
+      copies
+      author {
+        _id
+        name
+      }
+    }
+  }
+`;
+
+const M_CREATE_AUTHOR = `
+  mutation CreateAuthor($name: String!, $bio: String) {
+    createAuthor(name: $name, bio: $bio) {
+      _id
+      name
+    }
+  }
+`;
+
+const M_CREATE_BOOK = `
+  mutation CreateBook(
+    $title: String!
+    $isbn: String!
+    $year: Int!
+    $authorId: ID!
+    $genre: String
+    $copies: Int
+  ) {
+    createBook(
+      title: $title
+      isbn: $isbn
+      year: $year
+      authorId: $authorId
+      genre: $genre
+      copies: $copies
+    ) {
+      _id
+    }
+  }
+`;
+
+const M_UPDATE_BOOK = `
+  mutation UpdateBook(
+    $id: ID!
+    $title: String!
+    $isbn: String!
+    $year: Int!
+    $authorId: ID!
+    $genre: String
+    $copies: Int
+  ) {
+    updateBook(
+      id: $id
+      title: $title
+      isbn: $isbn
+      year: $year
+      authorId: $authorId
+      genre: $genre
+      copies: $copies
+    ) {
+      _id
+    }
+  }
+`;
+
+const M_DELETE_BOOK = `
+  mutation DeleteBook($id: ID!) {
+    deleteBook(id: $id)
+  }
+`;
 
 let lastList = {
   items: [],
@@ -71,7 +189,7 @@ function debounce(fn, ms) {
   };
 }
 
-function buildBooksQuery() {
+function buildBooksVariables() {
   const q = $("#filter-q")?.value?.trim() || "";
   const genre = $("#filter-genre")?.value?.trim() || "";
   const sort = $("#filter-sort")?.value || "title";
@@ -81,40 +199,53 @@ function buildBooksQuery() {
     Math.max(1, parseInt($("#filter-limit")?.value || "10", 10) || 10),
   );
   const page = Math.max(1, parseInt($("#filter-page")?.value || "1", 10) || 1);
-  const params = new URLSearchParams();
-  if (q) params.set("q", q);
-  if (genre) params.set("genre", genre);
-  params.set("sort", sort);
-  params.set("order", order);
-  params.set("limit", String(limit));
-  params.set("page", String(page));
-  return { params, page, limit };
+  return {
+    q: q || null,
+    genre: genre || null,
+    sort,
+    order,
+    page,
+    limit,
+  };
 }
 
-async function fetchJson(url, options = {}) {
-  const headers = { ...(options.headers || {}) };
-  if (options.body != null && headers["Content-Type"] == null) {
-    headers["Content-Type"] = "application/json";
-  }
-  const response = await fetch(url, { ...options, headers });
+async function graphqlRequest(query, variables = {}) {
+  const response = await fetch(GRAPHQL, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ query, variables }),
+  });
   const text = await response.text();
-  let data = null;
+  let payload = null;
   if (text) {
     try {
-      data = JSON.parse(text);
+      payload = JSON.parse(text);
     } catch {
-      data = { raw: text };
+      payload = { raw: text };
     }
+  }
+  if (payload?.errors?.length) {
+    const msg = payload.errors[0]?.message || "GraphQL error";
+    const err = new Error(msg);
+    err.body = payload;
+    throw err;
   }
   if (!response.ok) {
     const msg =
-      data?.error?.message || data?.error?.code || `HTTP ${response.status}`;
+      payload?.error?.message ||
+      payload?.errors?.[0]?.message ||
+      `HTTP ${response.status}`;
     const err = new Error(msg);
     err.status = response.status;
-    err.body = data;
+    err.body = payload;
     throw err;
   }
-  return data;
+  if (payload?.data === undefined || payload?.data === null) {
+    const err = new Error("Empty GraphQL response");
+    err.body = payload;
+    throw err;
+  }
+  return payload.data;
 }
 
 function authorLabel(a) {
@@ -193,12 +324,11 @@ function escapeAttr(s) {
 }
 
 async function loadBooks() {
-  const { params } = buildBooksQuery();
-  const url = `${API}/books?${params.toString()}`;
+  const variables = buildBooksVariables();
   setCatalogLoading(true);
   try {
-    const json = await fetchJson(url);
-    renderCatalog(json);
+    const data = await graphqlRequest(Q_BOOKS_LIST, variables);
+    renderCatalog(data.books);
   } catch (e) {
     console.error(e.message);
     showToast(e.message, true);
@@ -212,9 +342,8 @@ async function loadBooks() {
 }
 
 async function loadAuthorsIntoSelects() {
-  const url = `${API}/authors?take=200&sortOrder=asc`;
-  const json = await fetchJson(url);
-  const items = json.items || [];
+  const data = await graphqlRequest(Q_AUTHORS);
+  const items = data.authors || [];
   const opts = items
     .map((a) => {
       const id = typeof a._id === "string" ? a._id : a._id?.toString?.();
@@ -323,7 +452,11 @@ $("#catalog-body")?.addEventListener("click", async (ev) => {
   }
   if (btn.dataset.action === "edit") {
     try {
-      const book = await fetchJson(`${API}/books/${encodeURIComponent(id)}`);
+      const data = await graphqlRequest(Q_BOOK, { id });
+      const book = data.book;
+      if (!book) {
+        throw new Error("Book not found");
+      }
       openEditModal(book);
     } catch (e) {
       console.error(e.message);
@@ -347,9 +480,9 @@ $("#form-author")?.addEventListener("submit", async (ev) => {
   const btn = $("#btn-author-submit");
   setButtonLoading(btn, true);
   try {
-    await fetchJson(`${API}/authors`, {
-      method: "POST",
-      body: JSON.stringify(body),
+    await graphqlRequest(M_CREATE_AUTHOR, {
+      name: body.name,
+      bio: body.bio || null,
     });
     form.reset();
     form.classList.remove("was-validated");
@@ -382,9 +515,13 @@ $("#form-book")?.addEventListener("submit", async (ev) => {
   const btn = $("#btn-book-submit");
   setButtonLoading(btn, true);
   try {
-    await fetchJson(`${API}/books`, {
-      method: "POST",
-      body: JSON.stringify(body),
+    await graphqlRequest(M_CREATE_BOOK, {
+      title: body.title,
+      isbn: body.isbn,
+      year: body.year,
+      authorId: body.authorId,
+      genre: body.genre || null,
+      copies: Number.isFinite(body.copies) ? body.copies : null,
     });
     form.reset();
     form.classList.remove("was-validated");
@@ -420,9 +557,14 @@ $("#form-edit")?.addEventListener("submit", async (ev) => {
   const btn = $("#btn-edit-submit");
   setButtonLoading(btn, true);
   try {
-    await fetchJson(`${API}/books/${encodeURIComponent(id)}`, {
-      method: "PUT",
-      body: JSON.stringify(body),
+    await graphqlRequest(M_UPDATE_BOOK, {
+      id,
+      title: body.title,
+      isbn: body.isbn,
+      year: body.year,
+      authorId: body.authorId,
+      genre: body.genre || null,
+      copies: Number.isFinite(body.copies) ? body.copies : null,
     });
     form.classList.remove("was-validated");
     editModal?.hide();
@@ -440,9 +582,7 @@ $("#deleteModalConfirm")?.addEventListener("click", async () => {
   if (!pendingDeleteId) return;
   const id = pendingDeleteId;
   try {
-    await fetchJson(`${API}/books/${encodeURIComponent(id)}`, {
-      method: "DELETE",
-    });
+    await graphqlRequest(M_DELETE_BOOK, { id });
     deleteModal?.hide();
     pendingDeleteId = null;
     showToast("Book removed.");

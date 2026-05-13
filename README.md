@@ -1,43 +1,41 @@
-[![Review Assignment Due Date](https://classroom.github.com/assets/deadline-readme-button-22041afd0340ce965d47ae6ef1cefeee28c7c493a6346c4f15d667ab976d596c.svg)](https://classroom.github.com/a/Om1zqYVh)
+# Library catalog (GraphQL)
 
-# Library catalog
+A small **library management** demo: browse, filter, paginate, and edit **books** in the browser without full page reloads, backed by **MongoDB** and a **GraphQL API** on a **Netlify Function** (`apollo-server-lambda`).
 
-A small **library management** demo: browse, filter, paginate, and edit **books** in the browser without full page reloads, backed by **MongoDB** and a **REST API** running as a **Netlify Function** (Express behind `serverless-http`).
+**Laboratory theme:** MongoDB, Netlify Functions, and GraphQL wiring a static UI to a serverless backend.
 
-**Laboratory theme:** MongoDB, Netlify Functions, and Express wiring static UI to a serverless backend.
-
-**Live site:** [https://kvpmx-library.netlify.app/](https://kvpmx-library.netlify.app/)
+**Live site:** [https://kvpmx-library-graphql.netlify.app/](https://kvpmx-library-graphql.netlify.app/)
 
 ---
 
 ## What it does
 
 - **Authors** are stored as parent documents; **books** reference an author (`authorId`).
-- The **frontend** (`public/`) loads authors into dropdowns, lists books in a sortable/filterable catalog, and supports adding authors, adding books, **inline edits** (modal), and **delete** with confirmation—all via `fetch()` to `/api`.
-- **Netlify** serves the static site from `public/` and proxies `/api/*` to the `api` serverless function (see `netlify.toml`).
+- The **frontend** (`public/`) loads authors into dropdowns, lists books in a sortable/filterable catalog, and supports adding authors, adding books, **inline edits** (modal), and **delete** with confirmation—all via `fetch()` `POST` requests to **`/graphql`** with JSON bodies `{ "query", "variables" }`.
+- **Netlify** serves the static site from `public/` and rewrites `/graphql` to `/.netlify/functions/graphql` (see `netlify.toml`).
 
 ---
 
 ## Tech stack
 
-| Layer      | Details                                                       |
-| ---------- | ------------------------------------------------------------- |
-| UI         | HTML, Bootstrap 5, vanilla ES modules (`public/app.js`)       |
-| API        | Express (CORS, JSON), routes under `/authors` and `/books`    |
-| Serverless | Netlify Function `functions/api.mjs` → `serverless-http`      |
-| Data       | MongoDB (`mongodb` driver), collections `authors` and `books` |
+| Layer      | Details                                                                 |
+| ---------- | ----------------------------------------------------------------------- |
+| UI         | HTML, Bootstrap 5, vanilla ES modules (`public/app.js`)                 |
+| API        | GraphQL schema + resolvers in `functions/graphql.mjs` (Apollo Server 3) |
+| Serverless | Netlify Function `functions/graphql.mjs` → `apollo-server-lambda`       |
+| Data       | MongoDB (`mongodb` driver), collections `authors` and `books`           |
 
 ---
 
 ## Project layout
 
-| Path                | Role                                                   |
-| ------------------- | ------------------------------------------------------ |
-| `public/`           | Static site: `index.html`, `app.js`, styles            |
-| `functions/api.mjs` | Netlify handler entrypoint                             |
-| `functions/lib/`    | Express app, DB access, author/book services           |
-| `netlify.toml`      | Publish dir, functions dir, `/api` → function redirect |
-| `.env.example`      | Required environment variable names                    |
+| Path                    | Role                                                                    |
+| ----------------------- | ----------------------------------------------------------------------- |
+| `public/`               | Static site: `index.html`, `app.js`, styles                             |
+| `functions/graphql.mjs` | Netlify handler: GraphQL schema, resolvers, Apollo Lambda handler       |
+| `functions/lib/`        | DB access (`db.mjs`), author/book services (`authors.mjs`, `books.mjs`) |
+| `netlify.toml`          | Publish dir, functions dir, `/graphql` → function rewrite               |
+| `.env.example`          | Required environment variable names                                     |
 
 ---
 
@@ -68,7 +66,7 @@ A small **library management** demo: browse, filter, paginate, and edit **books*
    npm run dev
    ```
 
-   This runs **Netlify Dev**, which serves the `public/` site and runs the API function so the browser can call `/api` the same way as in production.
+   This runs **Netlify Dev**, which serves the `public/` site and runs the GraphQL function so the browser can call `/graphql` the same way as in production.
 
 4. **Open the app**
 
@@ -82,25 +80,42 @@ A small **library management** demo: browse, filter, paginate, and edit **books*
 
 ---
 
-## HTTP API (summary)
+## GraphQL API (summary)
 
-Requests from the UI go to **`/api/...`**, which Netlify forwards to the `api` function. Inside the handler, routes are **`/authors`** and **`/books`** (also discoverable via `GET` on the function root).
+Send **`POST`** requests to **`/graphql`** with header `Content-Type: application/json` and body:
 
-- **`GET /api/authors`** — List/search authors (`q`, `sortField`, `sortOrder`, `skip`, `take`)
-- **`POST /api/authors`** — Create author (JSON body: `name`, optional `bio`)
-- **`GET /api/books`** — List books with filters (`q`, `genre`, `authorId`), sort (`sort`, `order`), pagination (`page` + `limit` or `skip` + `take`)
-- **`GET /api/books/:id`** — Single book with author populated
-- **`POST /api/books`** — Create book
-- **`PUT /api/books/:id`** — Update book
-- **`DELETE /api/books/:id`** — Delete book
+```json
+{
+  "query": "query { books(page: 1, limit: 10) { total items { _id title isbn } } }",
+  "variables": {}
+}
+```
 
-Error responses use JSON with `error.code` / `error.message` where applicable.
+**Types (concise):**
+
+- **`Author`** — `_id`, `name`, `bio`, `createdAt`
+- **`Book`** — `_id`, `title`, `isbn`, `year`, `authorId`, `genre`, `copies`, nested `author`, `createdAt`, `updatedAt`
+- **`BooksList`** — `items`, `total`, `skip`, `limit` (returned by the `books` query)
+
+**Queries:**
+
+- `authors(q, skip, take, sortField, sortOrder)` — list authors (string literals in the document must be quoted, e.g. `sortOrder: "asc"`).
+- `author(id)` — one author
+- `books(...)` — same filtering/sorting/pagination options as the former REST list (`q`, `genre`, `authorId`, `sort`, `order`, `page`, `limit`, `skip`, `take`)
+- `book(id)` — one book with author populated
+
+**Mutations:**
+
+- `createAuthor(name, bio)`
+- `createBook(...)`, `updateBook(id, ...)`, `deleteBook(id)`
+
+Validation and business rules (duplicate ISBN, missing author, etc.) surface as GraphQL **`errors`** with messages suitable for the UI.
 
 ---
 
 ## Deploy on Netlify
 
-This project is deployed at **[https://kvpmx-library.netlify.app/](https://kvpmx-library.netlify.app/)**.
+This project is deployed at **[https://kvpmx-library-graphql.netlify.app/](https://kvpmx-library-graphql.netlify.app/)**.
 
 To deploy your own copy: point the site at this repo (or upload the folder). Configure the same **`MONGO_URI`** and **`DB_NAME`** in the Netlify project **Environment variables**. Build settings match `netlify.toml` (`publish = "public"`, `functions = "functions"`).
 
